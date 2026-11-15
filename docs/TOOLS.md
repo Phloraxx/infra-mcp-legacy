@@ -13,8 +13,8 @@ native-agent rollout require separate acceptance.
 The MCP-contract branch adds typed action enums and argument descriptions to the
 existing tool families. Conditional required fields are still checked by the
 gateway rather than a deeply nested schema. Unknown actions are rejected during
-deserialization. The raw gateway exposes 20 tools including cross-device `copy`, the durable `copy.start`/`copy.status`/`copy.cancel` queue and optional `hermes`/`hermes_memory`;
-a host/connector may need its catalog refreshed before showing new tools. The Hermes bridge defaults to disabled; see docs/HERMES_BRIDGE.md.
+deserialization. The raw gateway exposes 17 tools including cross-device `copy`, the durable `copy.start`/`copy.status`/`copy.cancel` queue and the optional `memory` bridge;
+a host/connector may need its catalog refreshed before showing new tools. The Mnemosyne memory bridge defaults to disabled.
 
 Tool failures now use `isError: true` and structured `error_code`, `retryable`, and
 `next_action` fields. Existing `status`, request IDs, stdout/stderr, exit code and
@@ -141,22 +141,7 @@ Text reads return explicit truncation/pagination information.
 
 `trash` is recoverable where the platform supports it. `delete` is permanent and should be classified as destructive.
 
-## 5. `search`
-
-Actions/modes:
-
-- filename/glob
-- content/grep
-- regex or literal
-- optional file pattern
-- max results
-- context lines
-- include/exclude hidden/ignored directories
-- continuation cursor/session for long searches
-
-Implementation should use efficient native search strategies. Do not recursively read every small file into application memory as the primary design.
-
-## 6. `processes`
+## 5. `processes`
 
 Actions:
 
@@ -169,7 +154,7 @@ Actions:
 
 Return normalized PID, parent PID, executable/name, command, user, state, CPU/memory when available, start time, and working directory when obtainable without excessive cost.
 
-## 7. `system`
+## 6. `system`
 
 Actions may include:
 
@@ -185,7 +170,7 @@ Actions may include:
 
 Common diagnostics should be structured rather than requiring `df`, `du`, `free`, `wmic`, and platform-specific pipelines from the model.
 
-## 8. `services`
+## 7. `services`
 
 Normalize service management across systemd, launchd where practical, and Windows SCM.
 
@@ -196,7 +181,7 @@ Actions:
 - start/stop/restart (possibly privileged)
 - enable/disable (privileged)
 
-## 9. `network`
+## 8. `network`
 
 Actions:
 
@@ -210,7 +195,7 @@ Actions:
 
 A prompt such as “what owns port 3000?” should be one structured call.
 
-## 10. `containers`
+## 9. `containers`
 
 Docker/compatible container support when available:
 
@@ -226,22 +211,7 @@ Docker/compatible container support when available:
 
 Container support is optional per-device capability.
 
-## 11. `git`
-
-Common structured actions:
-
-- status
-- diff
-- log
-- branches
-- remotes
-- pull/fetch
-- add/commit
-- push
-
-The module should not attempt to replace the Git CLI. Complex Git workflows can use `exec`/`terminal`.
-
-## 12. `transfer`
+## 10. `transfer`
 
 Cross-gateway/device binary movement:
 
@@ -254,7 +224,7 @@ Cross-gateway/device binary movement:
 
 Return progress, bytes transferred, total bytes, throughput, and verified hash.
 
-## 13. `desktop`
+## 11. `desktop`
 
 Implemented replacement-critical actions:
 
@@ -280,6 +250,39 @@ Still targeted after cutover-critical parity:
 - multi-display semantic targeting
 
 Prefer semantic target selectors such as application/window/role/name when that layer becomes available, while retaining coordinates as a deterministic fallback.
+
+## 12. `memory`
+
+Optional persistent agent memory backed by a local Mnemosyne MCP server. The
+gateway proxies curated operations over loopback with the operator-configured
+per-agent bearer token, so every write is attributed to this gateway identity.
+Each call performs a fresh MCP handshake, keeping the bridge stateless and
+restart-safe; no device agent is involved.
+
+Actions:
+
+- `remember` — store `content`; optional `importance` (0.0-1.0, default 0.5),
+  `source` tag (1-64 characters) and `valid_until` (`YYYY-MM-DD`) for time-bound facts
+- `recall` — hybrid semantic search over stored memories; `query` plus optional
+  `limit` (1-20, default 5)
+- `get` / `invalidate` / `forget` — one memory by `memory_id`
+- `update` — replace `content` by `memory_id`, optional `importance`
+- `stats` — store statistics
+- `sleep` — consolidation, only when the operator sets `INFRA_MNEMOSYNE_ALLOW_SLEEP=1`
+
+Bounds: `content` 1-8000 characters, `query` 1-1000 characters, `memory_id`
+1-64 characters of `[A-Za-z0-9_-]`, and upstream responses capped at 256 KiB.
+Invalid arguments fail with `invalid_argument` before any request leaves the
+gateway.
+
+The bridge is disabled unless `INFRA_MNEMOSYNE_ENABLED=1` and a 16-512 character
+`INFRA_MNEMOSYNE_TOKEN` are set. `INFRA_MNEMOSYNE_BASE_URL` must be a loopback
+`http` URL (default `http://127.0.0.1:8080/mcp`), so memory data never leaves the
+host. When disabled or misconfigured, `memory` still appears in `tools/list` but
+every call fails with `error_code: unsupported` instead of returning an empty
+store. Transport and upstream failures use `mnemosyne_unreachable`,
+`mnemosyne_auth`, `mnemosyne_busy`, `mnemosyne_protocol`, `mnemosyne_error` and
+`mnemosyne_tool_error`.
 
 ## Device selection
 
@@ -315,10 +318,9 @@ Avoid returning huge raw process lists, terminal histories, or file contents whe
 
 ## Current implemented subset — 2026-10-15
 
-Available through the Rust MCP gateway now: `devices`, `exec`, `files`, `search`, `processes`, `jobs`, `terminal`, `transfer`, `system`, `network`, `services`, `containers`, and `git`.
+Available through the Rust MCP gateway now: `devices`, `exec`, `files`, `processes`, `jobs`, `terminal`, `transfer`, `copy`, `copy.start`, `copy.status`, `copy.cancel`, `system`, `network`, `services`, `containers`, `desktop`, and `memory`.
 
 - `files`: byte-range UTF-8 read, atomic-style write, append, exact edit with expected replacement count, SHA-256 hash, list, stat, mkdir, copy, move, explicit permanent delete; recoverable `trash` currently reports unsupported.
-- `search`: filename or content mode, regex/literal, case control, hidden-file control, git-ignore-aware walking, glob file filtering, bounded results and bounded context.
 - `jobs`: start/list/read/cancel with worker process and byte-offset spool.
 - `terminal`: open/list/read/write/resize/close using persistent PTY/ConPTY workers.
 - `transfer`: persistent upload/download begin/chunk/commit/status/list/cancel, explicit byte offsets, idempotent upload retries, 256 KiB chunks, staging files and SHA-256 verification. The MCP surface stays base64 JSON; on the agent link a device that advertises `transfer.binary_v1` carries the same chunks in raw bulk frames, and the cross-device `copy` relay moves them from source frame to destination frame without re-encoding. `copy` reports which path each side used in `transport`.
@@ -329,6 +331,6 @@ Available through the Rust MCP gateway now: `devices`, `exec`, `files`, `search`
 - `network`: listener discovery, DNS resolution and TCP reachability. Listener PID/process metadata is returned when the platform utility exposes it.
 - `services`: list/status/start/stop/restart. Linux is deliberately user-service scope until a privileged helper exists; macOS uses the current GUI domain; Windows uses SCM with the current user's OS permissions.
 - `containers`: Docker list/inspect/log/start/stop/restart via direct argv execution. Inspect redacts sensitive env/key fields by default.
-- `git`: status/diff/log/branches/remotes/fetch/pull/push via direct argv execution, noninteractive credentials, fast-forward-only pull, and returned HTTP remote credential redaction.
+- `memory`: remember/recall/get/update/invalidate/forget/stats/sleep against a loopback Mnemosyne MCP server, disabled by default and reporting `unsupported` until the operator configures it.
 
 Still targeted: line-range reads, unified patch, tail/watch, richer process signals, deeper pagination/filtering, semantic desktop control and privileged operations.
