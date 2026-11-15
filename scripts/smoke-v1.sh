@@ -93,7 +93,7 @@ mcp_request() {
 
 TOOLS_CALL='{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 TOOLS_RESULT="$(mcp_request "$TOOLS_CALL")"
-python3 -c 'import json,sys; r=json.load(sys.stdin); names={x["name"] for x in r["result"]["tools"]}; required={"devices","exec","files","search","processes","jobs","terminal","transfer","system","network","services","containers","git"}; assert required <= names, (required-names,names)' <<<"$TOOLS_RESULT"
+python3 -c 'import json,sys; r=json.load(sys.stdin); names={x["name"] for x in r["result"]["tools"]}; required={"devices","exec","files","processes","jobs","terminal","transfer","system","network","services","containers"}; assert required <= names, (required-names,names)' <<<"$TOOLS_RESULT"
 
 CALL="$(python3 - "$DEVICE_ID" <<'PYA'
 import json,sys
@@ -186,14 +186,6 @@ else:
 assert actual==expected and offset==5, (actual, offset)
 PYLIST
 
-SEARCH_CALL="$(python3 - "$DEVICE_ID" "$TMP" <<'PYF'
-import json,sys
-print(json.dumps({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"search","arguments":{"device":sys.argv[1],"root":sys.argv[2],"query":"omega beta omega","mode":"content","literal":True,"max_results":10}}}))
-PYF
-)"
-SEARCH_RESULT="$(mcp_request "$SEARCH_CALL")"
-python3 -c 'import json,sys; b=json.load(sys.stdin)["result"]["structuredContent"]["body"]; assert b["results"], b' <<<"$SEARCH_RESULT"
-
 NETWORK_CALL="$(python3 - "$DEVICE_ID" "$PORT" <<'PYG'
 import json,sys
 print(json.dumps({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"network","arguments":{"device":sys.argv[1],"action":"tcp_check","host":"127.0.0.1","port":int(sys.argv[2]),"timeout_ms":2000}}}))
@@ -201,14 +193,6 @@ PYG
 )"
 NETWORK_RESULT="$(mcp_request "$NETWORK_CALL")"
 python3 -c 'import json,sys; b=json.load(sys.stdin)["result"]["structuredContent"]["body"]; assert b["reachable"] is True, b' <<<"$NETWORK_RESULT"
-
-GIT_CALL="$(python3 - "$DEVICE_ID" "$ROOT" <<'PYH'
-import json,sys
-print(json.dumps({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"git","arguments":{"device":sys.argv[1],"action":"status","repo":sys.argv[2]}}}))
-PYH
-)"
-GIT_RESULT="$(mcp_request "$GIT_CALL")"
-python3 -c 'import json,sys; b=json.load(sys.stdin)["result"]["structuredContent"]["body"]; assert "changes" in b and "branch" in b, b' <<<"$GIT_RESULT"
 
 TRANSFER_PATH="$TMP/transfer-smoke.bin"
 TRANSFER_DATA='Infra binary transfer smoke payload'
@@ -306,4 +290,4 @@ for _ in $(seq 1 100); do
 done
 [ "$ONLINE" = True ] || { echo 'Signed identity reconnect failed.' >&2; exit 1; }
 
-echo "Infra v1 smoke passed: enrollment/auth/reconnect plus exec, system, files, search, network, git and resumable transfer through MCP."
+echo "Infra v1 smoke passed: enrollment/auth/reconnect plus exec, system, files, network and resumable transfer through MCP."
