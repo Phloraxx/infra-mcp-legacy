@@ -47,7 +47,7 @@ def main():
                 rpc = FixtureMcp(base, token).rpc
 
                 tools = {tool['name']: tool for tool in rpc('tools/list', {})['result']['tools']}
-                assert len(tools) == 20 and {'copy', 'copy.start', 'copy.status', 'copy.cancel', 'hermes', 'hermes_memory'} <= set(tools), set(tools)
+                assert len(tools) == 17 and {'copy', 'copy.start', 'copy.status', 'copy.cancel', 'memory'} <= set(tools), set(tools)
 
                 devices = rpc('tools/call', {'name':'devices','arguments':{}})['result']
                 assert devices['isError'] is False, devices
@@ -63,7 +63,7 @@ def main():
                             node = node[part.replace('~1', '/').replace('~0', '~')]
                     return node
 
-                for name in ('files','processes','jobs','terminal','transfer','desktop','system','network','services','containers','git'):
+                for name in ('files','processes','jobs','terminal','transfer','desktop','system','network','services','containers'):
                     schema = tools[name]['inputSchema']
                     assert schema['properties']['device']['description'], name
                     if name in ('files','jobs','terminal'):
@@ -114,8 +114,10 @@ def main():
                     assert body['error_code'] == code, body
                     assert body['retryable'] is False and body['next_action'], body
 
-                error('hermes', {'action': 'capabilities'}, 'unsupported')
-                error('hermes_memory', {'action': 'read', 'target': 'memory'}, 'unsupported')
+                # The Mnemosyne bridge is opt-in, so a fixture gateway without
+                # INFRA_MNEMOSYNE_ENABLED must reject memory calls explicitly
+                # instead of pretending the store is empty.
+                error('memory', {'action': 'stats'}, 'unsupported')
                 error('system', {'device':'fixture-missing','action':'summary'}, 'device_not_found')
                 error('network', {'device':'fixture-missing','action':'tcp_check','host':'localhost'}, 'invalid_argument')
                 error('terminal', {'device':'fixture-missing','action':'read','session_id':'invalid'}, 'invalid_argument')
@@ -127,7 +129,7 @@ def main():
                 error('copy.cancel', {'job_id':'00000000-0000-4000-8000-000000000000'}, 'copy_job_not_found')
                 invalid = rpc('tools/call', {'name':'system','arguments':{'device':'fixture-missing','action':'invented'}})
                 assert 'error' in invalid or invalid.get('result',{}).get('isError') is True, invalid
-                print('MCP contract smoke passed: 20 tools, oneOf action requirements, compact device views, the durable copy queue surface and actionable errors.')
+                print('MCP contract smoke passed: 17 tools, oneOf action requirements, compact device views, the durable copy queue surface and actionable errors.')
             finally:
                 process.terminate()
                 try:
